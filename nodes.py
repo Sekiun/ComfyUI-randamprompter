@@ -7,37 +7,30 @@ import random
 import re
 
 
-class TripleTextPromptGenerator:
+class MultiTextPromptGenerator:
     """
-    3つのテキスト入力からランダムにプロンプトを生成するノード
+    複数のテキスト入力からランダムにプロンプトを生成するノード
     
     機能:
-    - mutable_text_1, mutable_text_2 からランダムにワードを選択
-    - {mutable1}, {mutable2} プレースホルダーで任意の位置に挿入
+    - mutable_text_1 ~ mutable_text_5 からランダムにワードを選択
+    - {mutable1} ~ {mutable5} プレースホルダーで任意の位置に挿入
     - フォールバック機能（プレースホルダーがない場合は最後尾に追加）
     - テキストクリーンアップ（余分なカンマ・スペースの除去）
     """
     
     CATEGORY = "prompt/generators"
     
+    # ワードリストの数
+    NUM_WORD_LISTS = 5
+    
     @classmethod
     def INPUT_TYPES(cls):
-        return {
+        inputs = {
             "required": {
-                "mutable_text_1": ("STRING", {
-                    "multiline": True,
-                    "default": "",
-                    "placeholder": "カンマまたは改行で区切ったワードリスト1\n例: 猫, 犬, 鳥"
-                }),
-                "mutable_text_2": ("STRING", {
-                    "multiline": True,
-                    "default": "",
-                    "placeholder": "カンマまたは改行で区切ったワードリスト2\n例: 青い背景, 夕焼け, 森"
-                }),
                 "immutable_text": ("STRING", {
                     "multiline": True,
                     "default": "",
-                    "placeholder": "ベーステンプレート\n{mutable1}と{mutable2}で挿入位置を指定\n例: A photo of {mutable1} in {mutable2}"
+                    "placeholder": "ベーステンプレート\n{mutable1}~{mutable5}で挿入位置を指定\n例: A photo of {mutable1} in {mutable2}"
                 }),
                 "fallback_mode": (["append", "replace_placeholders"],),
                 "seed": ("INT", {
@@ -46,7 +39,18 @@ class TripleTextPromptGenerator:
                     "max": 0xffffffffffffffff
                 }),
             },
+            "optional": {}
         }
+        
+        # 動的にワードリスト入力を追加
+        for i in range(1, cls.NUM_WORD_LISTS + 1):
+            inputs["optional"][f"mutable_text_{i}"] = ("STRING", {
+                "multiline": True,
+                "default": "",
+                "placeholder": f"ワードリスト{i} (カンマまたは改行区切り)"
+            })
+        
+        return inputs
     
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("prompt",)
@@ -80,41 +84,37 @@ class TripleTextPromptGenerator:
         text = text.strip()
         return text
     
-    def generate_prompt(self, mutable_text_1, mutable_text_2, immutable_text, fallback_mode, seed):
+    def generate_prompt(self, immutable_text, fallback_mode, seed, **kwargs):
         """
         プロンプトを生成
         """
         # シードを設定
         random.seed(seed)
         
-        # ワードリストをパース
-        words1 = self.parse_word_list(mutable_text_1)
-        words2 = self.parse_word_list(mutable_text_2)
-        
-        # ランダムに選択
-        selected1 = random.choice(words1) if words1 else ""
-        selected2 = random.choice(words2) if words2 else ""
+        # 各ワードリストからランダムに選択
+        selected_words = {}
+        for i in range(1, self.NUM_WORD_LISTS + 1):
+            text = kwargs.get(f"mutable_text_{i}", "")
+            words = self.parse_word_list(text)
+            selected_words[i] = random.choice(words) if words else ""
         
         # ベーステキストを取得
         result = immutable_text
         
-        # プレースホルダーの存在を確認
-        has_placeholder1 = "{mutable1}" in result
-        has_placeholder2 = "{mutable2}" in result
-        
-        # プレースホルダーを置換
-        if has_placeholder1:
-            result = result.replace("{mutable1}", selected1)
-        if has_placeholder2:
-            result = result.replace("{mutable2}", selected2)
+        # プレースホルダーの存在を確認し置換
+        placeholders_used = {}
+        for i in range(1, self.NUM_WORD_LISTS + 1):
+            placeholder = f"{{mutable{i}}}"
+            placeholders_used[i] = placeholder in result
+            if placeholders_used[i]:
+                result = result.replace(placeholder, selected_words[i])
         
         # フォールバック: プレースホルダーがない場合の処理
         if fallback_mode == "append":
             append_parts = []
-            if not has_placeholder1 and selected1:
-                append_parts.append(selected1)
-            if not has_placeholder2 and selected2:
-                append_parts.append(selected2)
+            for i in range(1, self.NUM_WORD_LISTS + 1):
+                if not placeholders_used[i] and selected_words[i]:
+                    append_parts.append(selected_words[i])
             
             if append_parts:
                 if result:
@@ -151,6 +151,9 @@ class PlaceholderTemplateGenerator:
         "Environment": "{mutable1} environment with {mutable2} atmosphere",
         "Simple Combine": "{mutable1}, {mutable2}",
         "Prefix Suffix": "{mutable1}, masterpiece, best quality, {mutable2}",
+        "Triple Combine": "{mutable1}, {mutable2}, {mutable3}",
+        "Full 5 Combine": "{mutable1}, {mutable2}, {mutable3}, {mutable4}, {mutable5}",
+        "Detailed Scene": "A {mutable1} {mutable2} in a {mutable3} setting with {mutable4} lighting and {mutable5} atmosphere",
     }
     
     @classmethod
@@ -162,7 +165,7 @@ class PlaceholderTemplateGenerator:
                 "custom_template": ("STRING", {
                     "multiline": True,
                     "default": "",
-                    "placeholder": "カスタムテンプレートを入力\n{mutable1}と{mutable2}を使用可能"
+                    "placeholder": "カスタムテンプレートを入力\n{mutable1}~{mutable5}を使用可能"
                 }),
             },
         }
@@ -181,13 +184,19 @@ class PlaceholderTemplateGenerator:
             return (self.PRESETS.get(preset, ""),)
 
 
+# 後方互換性のためのエイリアス
+TripleTextPromptGenerator = MultiTextPromptGenerator
+
+
 # ノードのマッピング
 NODE_CLASS_MAPPINGS = {
-    "TripleTextPromptGenerator": TripleTextPromptGenerator,
+    "MultiTextPromptGenerator": MultiTextPromptGenerator,
+    "TripleTextPromptGenerator": TripleTextPromptGenerator,  # 後方互換性
     "PlaceholderTemplateGenerator": PlaceholderTemplateGenerator,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "TripleTextPromptGenerator": "Triple Text Prompt Generator",
+    "MultiTextPromptGenerator": "Multi Text Prompt Generator",
+    "TripleTextPromptGenerator": "Triple Text Prompt Generator (Legacy)",
     "PlaceholderTemplateGenerator": "Placeholder Template Generator",
 }

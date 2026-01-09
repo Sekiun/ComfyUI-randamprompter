@@ -4,9 +4,18 @@
 import { app } from "../../scripts/app.js";
 import { ComfyWidgets } from "../../scripts/widgets.js";
 
+// ワードリストの色設定
+const WORD_LIST_COLORS = {
+    1: "#4a90d9", // 青
+    2: "#d94a4a", // 赤
+    3: "#d9a04a", // オレンジ
+    4: "#9a4ad9", // 紫
+    5: "#4ad9d9", // シアン
+};
+
 // テキストエリアのサイズを適切に設定し、ドラッグイベントを処理するための拡張
 app.registerExtension({
-    name: "TripleTextPrompt.TextAreaFix",
+    name: "MultiTextPrompt.TextAreaFix",
 
     init() {
         // マウスイベントの伝播を制御するヘルパー関数
@@ -30,7 +39,7 @@ app.registerExtension({
         function enhanceTextArea(textArea, node, inputName) {
             // テキストエリアの適切なサイズを設定
             textArea.style.width = "100%";
-            textArea.style.minHeight = "80px";
+            textArea.style.minHeight = "60px";
             textArea.style.resize = "vertical";
 
             // イベント伝播の制御
@@ -49,47 +58,51 @@ app.registerExtension({
             });
         }
 
-        // TripleTextPromptGeneratorノードのwidgetが作成されたときのフック
+        // ノードのwidgetが作成されたときのフック
         const origCreateWidget = ComfyWidgets.STRING;
         ComfyWidgets.STRING = function (node, inputName, inputData) {
             const widget = origCreateWidget.apply(this, arguments);
 
-            // このノードのテキストエリアを強化
-            if ((node.comfyClass === "TripleTextPromptGenerator" &&
-                (inputName === "mutable_text_1" ||
-                    inputName === "mutable_text_2" ||
-                    inputName === "immutable_text")) ||
-                (node.comfyClass === "PlaceholderTemplateGenerator" &&
-                    inputName === "custom_template")) {
-                // テキストエリアの取得と強化
+            // MultiTextPromptGenerator または TripleTextPromptGenerator のテキストエリアを強化
+            const isMultiNode = node.comfyClass === "MultiTextPromptGenerator" ||
+                node.comfyClass === "TripleTextPromptGenerator";
+            const isTemplateNode = node.comfyClass === "PlaceholderTemplateGenerator";
+
+            if (isMultiNode || isTemplateNode) {
                 const textArea = widget.inputEl;
                 if (textArea) {
-                    enhanceTextArea(textArea, node, inputName);
+                    // mutable_text_N のパターンをチェック
+                    const mutableMatch = inputName.match(/^mutable_text_(\d+)$/);
 
-                    // テキストエリアの外観を微調整（入力タイプによって異なるスタイル）
-                    if (inputName === "mutable_text_1") {
-                        textArea.style.borderLeft = "3px solid #4a90d9";
-                        textArea.style.borderBottom = "2px dashed #4a90d9";
-                        textArea.placeholder = "🔵 ワードリスト1 (カンマまたは改行区切り)\n例: 猫, 犬, 鳥";
-                    } else if (inputName === "mutable_text_2") {
-                        textArea.style.borderLeft = "3px solid #d94a4a";
-                        textArea.style.borderBottom = "2px dashed #d94a4a";
-                        textArea.placeholder = "🔴 ワードリスト2 (カンマまたは改行区切り)\n例: 青い背景, 夕焼け, 森";
+                    if (mutableMatch) {
+                        const num = parseInt(mutableMatch[1]);
+                        const color = WORD_LIST_COLORS[num] || "#888";
+
+                        enhanceTextArea(textArea, node, inputName);
+                        textArea.style.borderLeft = `3px solid ${color}`;
+                        textArea.style.borderBottom = `2px dashed ${color}`;
+                        textArea.placeholder = `🔶 ワードリスト${num} (カンマまたは改行区切り)`;
+
                     } else if (inputName === "immutable_text") {
+                        enhanceTextArea(textArea, node, inputName);
                         textArea.style.borderLeft = "3px solid #4ad94a";
                         textArea.style.borderBottom = "2px solid #4ad94a";
-                        textArea.placeholder = "🟢 ベーステンプレート\n{mutable1}と{mutable2}で挿入位置を指定\n例: A photo of {mutable1} in {mutable2}";
+                        textArea.placeholder = "🟢 ベーステンプレート\n{mutable1}~{mutable5}で挿入位置を指定\n例: A photo of {mutable1} in {mutable2}";
+
                     } else if (inputName === "custom_template") {
+                        enhanceTextArea(textArea, node, inputName);
                         textArea.style.borderLeft = "3px solid #d9d94a";
                         textArea.style.borderBottom = "2px dotted #d9d94a";
-                        textArea.placeholder = "🟡 カスタムテンプレート\n{mutable1}と{mutable2}を使用可能";
+                        textArea.placeholder = "🟡 カスタムテンプレート\n{mutable1}~{mutable5}を使用可能";
                     }
 
                     // 共通スタイル
-                    textArea.style.borderRadius = "4px";
-                    textArea.style.padding = "8px";
-                    textArea.style.fontFamily = "monospace";
-                    textArea.style.fontSize = "12px";
+                    if (mutableMatch || inputName === "immutable_text" || inputName === "custom_template") {
+                        textArea.style.borderRadius = "4px";
+                        textArea.style.padding = "8px";
+                        textArea.style.fontFamily = "monospace";
+                        textArea.style.fontSize = "12px";
+                    }
                 }
             }
 
@@ -99,20 +112,24 @@ app.registerExtension({
 
     // ノードのプロパティを定義
     nodeCreated(node) {
-        if (node.comfyClass === "TripleTextPromptGenerator") {
+        if (node.comfyClass === "MultiTextPromptGenerator" ||
+            node.comfyClass === "TripleTextPromptGenerator") {
             // ノードがキャンバスに追加されたときのカスタム処理
             node.addWidget("button", "ℹ️ 使い方ガイド", null, () => {
                 // 情報メッセージを表示
-                alert(`【Triple Text Prompt Generator 使い方】
+                alert(`【Multi Text Prompt Generator 使い方】
 
 📝 基本操作:
-• 上2つのテキストエリアにワードリストを入力
+• 最大5つのワードリストにワードを入力可能
 • カンマまたは改行で区切って複数ワードを指定
-• 下のテキストエリアにベーステンプレートを入力
+• ベーステンプレートに{mutable1}~{mutable5}を使用
 
 🔧 プレースホルダー:
 • {mutable1} → ワードリスト1から選択されたワード
 • {mutable2} → ワードリスト2から選択されたワード
+• {mutable3} → ワードリスト3から選択されたワード
+• {mutable4} → ワードリスト4から選択されたワード
+• {mutable5} → ワードリスト5から選択されたワード
 
 📌 例:
 ワードリスト1: 猫, 犬, 鳥
@@ -144,14 +161,16 @@ app.registerExtension({
 • Character: キャラクター用テンプレート
 • Environment: 環境用テンプレート
 • Simple Combine: シンプルな結合
-• Prefix Suffix: プレフィックス・サフィックス付き
+• Triple Combine: 3つの結合
+• Full 5 Combine: 5つすべてを結合
+• Detailed Scene: 詳細なシーン
 
 🔧 カスタム:
 • プリセットを "Custom" に設定
 • 下のテキストエリアにオリジナルテンプレートを入力
-• {mutable1}と{mutable2}を使用可能
+• {mutable1}~{mutable5}を使用可能
 
-💡 TripleTextPromptGeneratorの
+💡 MultiTextPromptGeneratorの
    immutable_textに接続して使用`);
             });
 
